@@ -146,8 +146,11 @@ _SEND_CLIENT_OS = True
 
 # Whole-command timeout. The lifetime statistics answer with up to 100 bytes
 # in many staged reads and need longer over BLE (group 2 took more than 5 s).
+# GET_APP_DATA answers with 83 bytes (5 staged reads) and took more than 5 s
+# through an ESPHome proxy (measured on a robot, software 4.63).
 _COMMAND_TIMEOUT      = 5.0
-_BBK_COMMAND_TIMEOUT  = 20.0
+_LONG_COMMAND_TIMEOUT = 20.0
+_LONG_ANSWER_COMMANDS = frozenset({CMD_GET_BBK_DATA, CMD_GET_APP_DATA})
 
 
 # Last known values are kept across HA restarts and while the robot is off
@@ -794,7 +797,8 @@ class BraavaDataUpdateCoordinator(DataUpdateCoordinator):
         # the deferred reads stop while one is waiting.
         control = cmd_id not in _READ_COMMANDS
         timeout = (
-            _BBK_COMMAND_TIMEOUT if cmd_id == CMD_GET_BBK_DATA else _COMMAND_TIMEOUT
+            _LONG_COMMAND_TIMEOUT if cmd_id in _LONG_ANSWER_COMMANDS
+            else _COMMAND_TIMEOUT
         )
         if control:
             self._control_waiting += 1
