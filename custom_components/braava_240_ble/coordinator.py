@@ -958,6 +958,9 @@ class BraavaDataUpdateCoordinator(DataUpdateCoordinator):
 
         new_data = dict(self.data)
         received = 0
+        # Mission status before this poll: self.data takes the new status as
+        # soon as it is pushed below.
+        old_mission_status = self.data.get("mission_status")
 
         # GET_STATUS – pushed at once, so a started, stopped or failed mission
         # shows without waiting for the slower reads below (~2 s each).
@@ -979,7 +982,7 @@ class BraavaDataUpdateCoordinator(DataUpdateCoordinator):
         # The pad type is read at once when a pad error appears or clears;
         # otherwise every POLL_INTERVAL_PAD.
         pad_error = new_data.get("mission_status") in PAD_ERROR_MISSIONS
-        pad_changed = pad_error != (self.data.get("mission_status") in PAD_ERROR_MISSIONS)
+        pad_changed = pad_error != (old_mission_status in PAD_ERROR_MISSIONS)
         for cmd_id, name, interval, force in (
             (CMD_GET_BATTERY, "GET_BATTERY", POLL_INTERVAL_BATTERY, False),
             (CMD_GET_PAD_TYPE, "GET_PAD_TYPE", POLL_INTERVAL_PAD, pad_changed),
@@ -1046,7 +1049,7 @@ class BraavaDataUpdateCoordinator(DataUpdateCoordinator):
             return
         self._notified = key
         self.hass.async_create_task(
-            self._async_notify(notification_id, key, dict(data)),
+            self._async_notify(notification_id, dict(data)),
             eager_start=False,
         )
 
@@ -1068,7 +1071,7 @@ class BraavaDataUpdateCoordinator(DataUpdateCoordinator):
             return None
         return await self.async_translate("entity", f"entity.sensor.message.state.{key}")
 
-    async def _async_notify(self, notification_id: str, key: str, data: dict) -> None:
+    async def _async_notify(self, notification_id: str, data: dict) -> None:
         status = data.get("mission_status")
         text = await self.async_message_text(data) or f"Mission status {status}"
         title = await self.async_translate(
@@ -1103,14 +1106,15 @@ class BraavaDataUpdateCoordinator(DataUpdateCoordinator):
         clean within START_CHECK_TIMEOUT, the call fails with the app's
         message (e.g. charge the battery).
         """
-        sent = time.monotonic()
         if self.cleaning_mode == "spot":
             await self._send_with_retry(CMD_SPOT_CLEAN)
             _LOGGER.info("SPOT_CLEAN sent to Braava 240")
         else:
             await self._send_with_retry(CMD_START_CLEAN)
             _LOGGER.info("START_CLEAN sent to Braava 240")
-        await self._async_check_started(sent)
+        # Taken after the command: a status read that ended while START
+        # waited for the command lock shows the robot before the start.
+        await self._async_check_started(time.monotonic())
 
     async def _async_check_started(self, sent: float) -> None:
         deadline = sent + START_CHECK_TIMEOUT
