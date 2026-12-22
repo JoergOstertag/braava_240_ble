@@ -17,8 +17,10 @@ Response packets received from the robot follow the same format.
 """
 
 import logging
+import struct
 
 from .const import (
+    CMD_GET_APP_DATA,
     CMD_GET_BATTERY,
     CMD_GET_NAME,
     CMD_GET_PAD_TYPE,
@@ -114,6 +116,8 @@ def parse_response(data: bytes) -> dict | None:
         return _parse_name(data, payload_offset)
     if cmd == CMD_GET_ROOM_CONFINE:
         return _parse_room_confine(data, payload_offset)
+    if cmd == CMD_GET_APP_DATA:
+        return _parse_app_data(data, payload_offset)
 
     _LOGGER.debug(
         "Unknown response CMD 0x%02x (%d bytes): %s",
@@ -328,38 +332,35 @@ def _parse_room_confine(data: bytes, offset: int) -> dict | None:
     }
 
 
+# Group 1 layout (first 60 bytes; PROTOCOL.md, GET_BBK_DATA group 1). "_"
+# marks fields that are read but not exposed.
+_BBK_LIFE1_FORMAT = "<HIHHIHHIHHIHHIIHHHHHHHHH"
+_BBK_LIFE1_FIELDS = (
+    "wet_missions", "_", "_", "damp_missions", "_", "_",
+    "dry_missions", "_", "_", "reusable_missions", "_", "_",
+    "average_mission_minutes", "_", "_",
+    "front_cliffs", "rear_cliffs", "wheel_drops", "kidnaps", "overcurrents",
+    "battery_overtemps", "total_missions", "successful_missions", "failed_missions",
+)
+
+
 def parse_bbk_life1(data: bytes, offset: int = CMD_HEADER_SIZE) -> dict | None:
-    """Parse GET_BBK_DATA group 1 response (60 bytes payload).
+    """Parse GET_BBK_DATA group 1 response (60 known bytes of payload).
 
-    Lifetime statistics part 1 — mixed uint16/uint32 LE fields.
-    We extract only the fields needed for sensors.
-
-    Offset 32: MISSION_AVG_MINUTES (uint16)
-    Offset 54: N_MISSIONS_STARTED  (uint16)
-    Offset 56: N_MISSIONS_COMPLETED (uint16)
-    Offset 58: N_MISSIONS_FAILED   (uint16)
+    Lifetime statistics part 1 — mixed uint16/uint32 LE fields: missions per
+    pad kind, the average mission duration, sensor events and the mission
+    counts (started at offset 54, completed 56, failed 58).
     """
-    if len(data) < offset + 60:
+    size = struct.calcsize(_BBK_LIFE1_FORMAT)
+    if len(data) < offset + size:
         _LOGGER.debug("BBK life1 response too short: %d bytes", len(data))
         return None
 
-    avg_min   = int.from_bytes(data[offset + 32: offset + 34], "little")
-    started   = int.from_bytes(data[offset + 54: offset + 56], "little")
-    completed = int.from_bytes(data[offset + 56: offset + 58], "little")
-    failed    = int.from_bytes(data[offset + 58: offset + 60], "little")
+    values = struct.unpack_from(_BBK_LIFE1_FORMAT, data, offset)
+    result = {k: v for k, v in zip(_BBK_LIFE1_FIELDS, values) if k != "_"}
 
-    _LOGGER.debug(
-        "BBK life1: missions=%d/%d/%d avg=%dmin",
-        started, completed, failed, avg_min,
-    )
-
-    return {
-        "type": "bbk_life1",
-        "total_missions": started,
-        "successful_missions": completed,
-        "failed_missions": failed,
-        "average_mission_minutes": avg_min,
-    }
+    _LOGGER.debug("BBK life1: %s", result)
+    return {"type": "bbk_life1", **result}
 
 
 def parse_bbk_life2(data: bytes, offset: int = CMD_HEADER_SIZE) -> dict | None:
@@ -381,13 +382,42 @@ def parse_bbk_life2(data: bytes, offset: int = CMD_HEADER_SIZE) -> dict | None:
         _LOGGER.debug("BBK life2 response too short: %d bytes", len(data))
         return None
 
+    ble     = int.from_bytes(data[offset + 20: offset + 22], "little")
     ontime  = int.from_bytes(data[offset + 22: offset + 26], "little")
     runtime = int.from_bytes(data[offset + 26: offset + 30], "little")
 
-    _LOGGER.debug("BBK life2: ontime=%dmin runtime=%dmin", ontime, runtime)
+    _LOGGER.debug(
+        "BBK life2: ble=%d ontime=%dmin runtime=%dmin", ble, ontime, runtime
+    )
 
     return {
         "type": "bbk_life2",
+        "ble_connections": ble,
         "total_ontime_minutes": ontime,
         "total_cleaning_minutes": runtime,
+    }
+
+
+def _parse_app_data(data: bytes, offset: int) -> dict | None:
+    """Parse GET_APP_DATA (0x0F): the last mission.
+
+    Payload:
+        Byte 0:    mission_number
+        Byte 1:    runtime (minutes – unit not verified on a robot)
+        Byte 2:    pad_spot_virtual_bits (bit field, meaning not verified)
+        Byte 3:    ending_reason (raw)
+        Bytes 4-5: room_size (uint16 LE, unit not verified)
+    """
+    if len(data) < offset + 6:
+        _LOGGER.debug("APP_DATA response too short: %d bytes", len(data))
+        return None
+    number, runtime, bits, ending = data[offset: offset + 4]
+    room_size = int.from_bytes(data[offset + 4: offset + 6], "little")
+    return {
+        "type": "app_data",
+        "last_mission_number": number,
+        "last_mission_minutes": runtime,
+        "last_mission_bits": bits,
+        "last_mission_ending_reason": ending,
+        "last_mission_room_size": room_size,
     }

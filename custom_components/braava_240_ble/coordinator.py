@@ -35,18 +35,22 @@ Protocol flow for each robot command:
 import asyncio
 import time
 import logging
+import struct
 from collections.abc import Callable
 
+import bleak
 from bleak import BleakClient
 from bleak_retry_connector import establish_connection
 
-from homeassistant.components import bluetooth
+from homeassistant.components import bluetooth, persistent_notification
 from homeassistant.components.bluetooth import BluetoothCallbackMatcher
 from homeassistant.core import callback
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers.storage import Store
+from homeassistant.helpers.translation import async_get_translations
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
+from homeassistant.util import dt as dt_util
 
 from .const import (
     CHAR_UUID_COMMAND,
@@ -54,6 +58,7 @@ from .const import (
     CHAR_UUID_HEARTBEAT,
     CHAR_UUID_STATUS,
     CMD_BEEP,
+    CMD_GET_APP_DATA,
     CMD_GET_BBK_DATA,
     CMD_GET_BATTERY,
     CMD_GET_PAD_TYPE,
@@ -70,6 +75,7 @@ from .const import (
     CMD_POWER_OFF,
     WETNESS_DEFAULTS,
     CMD_SPOT_CLEAN,
+    CMD_SPRAY,
     CMD_START_CLEAN,
     CMD_STOP_CLEAN,
     DATA_CHAR_CHUNK_SIZE,
@@ -79,10 +85,15 @@ from .const import (
     GATT_MODEL_NUMBER,
     GATT_SERIAL_NUMBER,
     GATT_SOFTWARE_REV,
+    MISSION_MESSAGE,
+    MISSION_STATUS_MAP,
     POLL_INTERVAL_BATTERY,
     POLL_INTERVAL_PAD,
     POLL_INTERVAL_STATUS,
+    ROBOT_STATE_MISSION_ERROR,
     ROBOT_STATE_MISSION_IN_PROGRESS,
+    SPRAY_DURATION_MS,
+    START_CHECK_TIMEOUT,
     TCMD_BLOCK_END,
     TCMD_CLIENT_ANDROID,
     TCMD_GET_SW_INFO,
@@ -104,6 +115,13 @@ from .parser import (
     parse_bbk_life1,
     parse_bbk_life2,
     parse_response,
+)
+from .connection_path import (
+    connected_path,
+    paths,
+    paths_text,
+    prefer_local,
+    preferred_local_device,
 )
 
 _LOGGER = logging.getLogger(__name__)
@@ -161,7 +179,28 @@ async def async_remove_stored_data(hass, entry_id: str) -> None:
 _READ_COMMANDS = frozenset({
     CMD_GET_STATUS, CMD_GET_BATTERY, CMD_GET_PAD_TYPE, CMD_GET_VOLUME,
     CMD_GET_WETNESS, CMD_GET_ROOM_CONFINE, CMD_GET_NAME, CMD_GET_BBK_DATA,
+    CMD_GET_APP_DATA,
 })
+
+
+def describe_error(err: BaseException) -> str:
+    """A readable cause for a connection or protocol error."""
+    kind = type(err).__name__
+    text = str(err) or kind
+    if isinstance(err, BraavaProtocolError):
+        return text
+    if isinstance(err, (asyncio.TimeoutError, TimeoutError)):
+        return "Bluetooth timeout (robot too far away or busy)"
+    if kind == "BleakOutOfConnectionSlotsError":
+        return f"No free connection slot on the Bluetooth adapter or proxy: {text}"
+    if kind == "BleakNotFoundError":
+        return f"Robot not found (off or out of range): {text}"
+    if kind == "BleakError" and "Unlikely" in text:
+        return (
+            "Bluetooth error 'Unlikely Error' – usually another device (phone app, "
+            f"computer) holds the robot's only connection: {text}"
+        )
+    return f"{kind}: {text}"
 
 
 class BraavaProtocolError(HomeAssistantError):
@@ -238,6 +277,17 @@ class BraavaDataUpdateCoordinator(DataUpdateCoordinator):
 
         # Log an outage once, not on every reconnect attempt
         self._unavailable_logged = False
+
+        # Last failed connection or command, with time (vacuum attribute)
+        self.last_error: str | None = None
+        # Adapter/proxy of the current or last connection, and who heard the
+        # robot before it (the robot stops advertising while connected).
+        self.connection_path: str | None = None
+        self.heard_by: list[dict] = []
+        # Problem currently shown as a notification (message key or None)
+        self._notified: str | None = None
+        # Monotonic time of the last successful GET_STATUS
+        self._status_time = 0.0
 
     # ── Stored values ──────────────────────────────────────────────────────────
 
@@ -352,7 +402,7 @@ class BraavaDataUpdateCoordinator(DataUpdateCoordinator):
                     and robot_state is not None
                     and robot_state != ROBOT_STATE_MISSION_IN_PROGRESS
                 ):
-                    self._pending_reads |= {"bbk1", "bbk2"}
+                    self._pending_reads |= {"bbk1", "bbk2", "app_data"}
                 self._last_robot_state = robot_state
 
                 # ── Deferred reads: right after connect, then retried while idle
@@ -378,6 +428,7 @@ class BraavaDataUpdateCoordinator(DataUpdateCoordinator):
             except asyncio.CancelledError:
                 raise
             except Exception as err:
+                self.set_error(describe_error(err))
                 self._log_unavailable(
                     "Braava 240 monitoring error: %s – reconnecting in %ds", err, backoff
                 )
@@ -390,6 +441,21 @@ class BraavaDataUpdateCoordinator(DataUpdateCoordinator):
                 except asyncio.TimeoutError:
                     pass
                 backoff = min(backoff * 2, _BACKOFF_MAX)
+
+    @callback
+    def set_error(self, text: str) -> None:
+        """Remember the last error (vacuum attribute last_error)."""
+        self.last_error = f"{dt_util.now().strftime('%Y-%m-%d %H:%M:%S')}: {text}"
+        self.async_update_listeners()
+
+    def read_paths(self) -> list:
+        """Adapters/proxies that hear the robot now and can connect (raw HA
+        data); self.heard_by gets the readable list."""
+        devices = bluetooth.async_scanner_devices_by_address(
+            self.hass, self.address, connectable=True
+        )
+        self.heard_by = paths(devices)
+        return devices
 
     def _log_unavailable(self, msg: str, *args) -> None:
         """Log the first failure of an outage at info level, repeats at debug."""
@@ -408,12 +474,25 @@ class BraavaDataUpdateCoordinator(DataUpdateCoordinator):
 
         _LOGGER.debug("Connecting to Braava 240 (%s)", self.address)
 
+        # bleak.BleakClient is Home Assistant's wrapper once the bluetooth
+        # integration is loaded; look it up now, not at import time.
+        client_class = bleak.BleakClient
+        devices = self.read_paths()
+        if preferred_local_device(devices) is not None:
+            client_class = prefer_local(client_class, self.address)
         self._client = await establish_connection(
-            BleakClient,
+            client_class,
             ble_device,
             "Braava 240",
             timeout=20,
         )
+        path = connected_path(self._client)
+        if path != self.connection_path:
+            _LOGGER.info(
+                "Braava 240 connected through %s (heard by: %s)",
+                path, paths_text(self.heard_by),
+            )
+        self.connection_path = path
 
         # Let the robot settle before we start throwing commands at it
         await asyncio.sleep(1.0)
@@ -447,7 +526,7 @@ class BraavaDataUpdateCoordinator(DataUpdateCoordinator):
 
         # Robot name + lifetime stats are read after the first _poll() cycle
         # so that status/battery entities appear without the extra delay.
-        self._pending_reads = {"sw_info", "name", "bbk1", "bbk2"}
+        self._pending_reads = {"sw_info", "name", "bbk1", "bbk2", "app_data"}
         self._first_read_attempt = True
         # Read battery, pad type and the settings on the first poll.
         self._last_read = {}
@@ -487,6 +566,7 @@ class BraavaDataUpdateCoordinator(DataUpdateCoordinator):
             "name": self._read_robot_name,
             "bbk1": self._read_bbk_life1,
             "bbk2": self._read_bbk_life2,
+            "app_data": self._read_app_data,
         }
         for key in [k for k in readers if k in self._pending_reads]:
             if self._poll_now.is_set() or self._control_waiting:
@@ -576,6 +656,19 @@ class BraavaDataUpdateCoordinator(DataUpdateCoordinator):
             return False
         parsed = parse_bbk_life2(raw) if raw else None
         if not parsed:
+            return False
+        _apply(self.data, parsed)
+        return True
+
+    async def _read_app_data(self) -> bool:
+        """Read the last mission (GET_APP_DATA). Returns True on success."""
+        try:
+            raw = await self._send_robot_command(CMD_GET_APP_DATA)
+        except BraavaProtocolError as err:
+            _LOGGER.debug("GET_APP_DATA failed, will retry: %s", err)
+            return False
+        parsed = parse_response(raw) if raw else None
+        if not parsed or parsed.get("type") != "app_data":
             return False
         _apply(self.data, parsed)
         return True
@@ -705,6 +798,7 @@ class BraavaDataUpdateCoordinator(DataUpdateCoordinator):
         )
         if control:
             self._control_waiting += 1
+        is_control = control
         try:
             async with self._command_lock:
                 if control:
@@ -717,6 +811,10 @@ class BraavaDataUpdateCoordinator(DataUpdateCoordinator):
                     raise BraavaProtocolError(
                         f"Command 0x{cmd_id:02x} timed out after {timeout:.0f}s"
                     ) from err
+        except BraavaProtocolError as err:
+            if is_control:
+                self.set_error(f"Command 0x{cmd_id:02x} failed: {err}")
+            raise
         finally:
             if control:
                 self._control_waiting -= 1
@@ -862,6 +960,8 @@ class BraavaDataUpdateCoordinator(DataUpdateCoordinator):
         try:
             if await self._read_into(new_data, CMD_GET_STATUS, "GET_STATUS", critical=True):
                 received += 1
+                self._status_time = time.monotonic()
+                self._update_notification(new_data)
         except BraavaProtocolError:
             # Robot busy (IPCPEND): the other commands would fail too.
             _LOGGER.debug("Skipping remaining commands – robot busy")
@@ -914,6 +1014,72 @@ class BraavaDataUpdateCoordinator(DataUpdateCoordinator):
             _LOGGER.debug("Manually updated Braava 240 data")
             self.async_set_updated_data(self.data or {})
 
+    # ── Messages and notification ──────────────────────────────────────────────
+
+    @staticmethod
+    def message_key(data: dict | None) -> str | None:
+        """Message of the app for the current mission status, or None."""
+        if not data:
+            return None
+        return MISSION_MESSAGE.get(data.get("mission_status"))
+
+    @callback
+    def _update_notification(self, data: dict) -> None:
+        """Show a problem of the robot as a notification (once per problem);
+        dismiss it once the robot reports no problem any more.
+
+        A problem is robot_state 3 (mission ended with an error); the parser
+        has already turned stops and normal ends into idle."""
+        notification_id = f"{DOMAIN}_{self.address.replace(':', '').lower()}"
+        if data.get("robot_state") != ROBOT_STATE_MISSION_ERROR:
+            if self._notified is not None:
+                persistent_notification.async_dismiss(self.hass, notification_id)
+                self._notified = None
+            return
+        status = data.get("mission_status")
+        key = MISSION_MESSAGE.get(status) or f"raw_{status}"
+        if key == self._notified:
+            return
+        self._notified = key
+        self.hass.async_create_task(
+            self._async_notify(notification_id, key, dict(data)),
+            eager_start=False,
+        )
+
+    async def async_translate(self, category: str, key: str) -> str | None:
+        """A text of this integration's translations in the HA language
+        (English when the language has none)."""
+        full = f"component.{DOMAIN}.{key}"
+        language = self.hass.config.language or "en"
+        for lang in dict.fromkeys((language, "en")):
+            texts = await async_get_translations(self.hass, lang, category, {DOMAIN})
+            if full in texts:
+                return texts[full]
+        return None
+
+    async def async_message_text(self, data: dict | None) -> str | None:
+        """The app's message for the mission status in the HA language."""
+        key = self.message_key(data)
+        if key is None:
+            return None
+        return await self.async_translate("entity", f"entity.sensor.message.state.{key}")
+
+    async def _async_notify(self, notification_id: str, key: str, data: dict) -> None:
+        status = data.get("mission_status")
+        text = await self.async_message_text(data) or f"Mission status {status}"
+        title = await self.async_translate(
+            "exceptions", "exceptions.problem_title.message"
+        ) or "Braava 240: problem"
+        name = data.get("robot_name") or "Braava 240"
+        persistent_notification.async_create(
+            self.hass,
+            f"{text}\n\n{MISSION_STATUS_MAP.get(status, status)} "
+            f"(robot_state {data.get('robot_state')}, mission_status {status}), "
+            f"{dt_util.now().strftime('%H:%M')}",
+            title=title.replace("{name}", name),
+            notification_id=notification_id,
+        )
+
     # ── Control commands ───────────────────────────────────────────────────────
 
     async def _send_with_retry(self, cmd_id: int, payload: bytes = b"") -> bytes | None:
@@ -926,15 +1092,46 @@ class BraavaDataUpdateCoordinator(DataUpdateCoordinator):
             return await self._send_robot_command(cmd_id, payload)
 
     async def async_start_cleaning(self) -> None:
-        """Start cleaning using the selected mode (normal or spot)."""
+        """Start cleaning using the selected mode (normal or spot).
+
+        The robot never confirms a start: wait until a status read after the
+        command shows a running mission. If the robot answers but does not
+        clean within START_CHECK_TIMEOUT, the call fails with the app's
+        message (e.g. charge the battery).
+        """
+        sent = time.monotonic()
         if self.cleaning_mode == "spot":
             await self._send_with_retry(CMD_SPOT_CLEAN)
             _LOGGER.info("SPOT_CLEAN sent to Braava 240")
         else:
             await self._send_with_retry(CMD_START_CLEAN)
             _LOGGER.info("START_CLEAN sent to Braava 240")
-        # Let the live loop read the status at once so the UI updates promptly
-        self._poll_now.set()
+        await self._async_check_started(sent)
+
+    async def _async_check_started(self, sent: float) -> None:
+        deadline = sent + START_CHECK_TIMEOUT
+        while True:
+            # Let the live loop read the status at once
+            self._poll_now.set()
+            await asyncio.sleep(1.0)
+            seen = self._status_time > sent
+            if seen and self.data.get("robot_state") == ROBOT_STATE_MISSION_IN_PROGRESS:
+                return
+            if time.monotonic() >= deadline:
+                break
+        if not seen:
+            # No status since the command: nothing to judge by.
+            _LOGGER.debug("Start not checked: no status read since the command")
+            return
+        message = await self.async_message_text(self.data) or MISSION_STATUS_MAP.get(
+            self.data.get("mission_status"), str(self.data.get("mission_status"))
+        )
+        self.set_error(f"Start accepted, but the robot is not cleaning: {message}")
+        raise HomeAssistantError(
+            translation_domain=DOMAIN,
+            translation_key="not_cleaning",
+            translation_placeholders={"message": message},
+        )
 
     async def async_stop_cleaning(self) -> None:
         """Send STOP_CLEAN command (0x11)."""
@@ -954,6 +1151,38 @@ class BraavaDataUpdateCoordinator(DataUpdateCoordinator):
             _LOGGER.info("BEEP sent to Braava 240")
         finally:
             await self._send_robot_command(CMD_REMOTE_CONTROL, payload=bytes([0]))
+
+    async def async_spray(self, duration_ms: int = SPRAY_DURATION_MS) -> None:
+        """Spray water for *duration_ms* (SPRAY 0x0B) inside remote control
+        mode, like BEEP."""
+        await self._send_robot_command(CMD_REMOTE_CONTROL, payload=bytes([1]))
+        try:
+            await self._send_robot_command(CMD_SPRAY, payload=struct.pack("<H", duration_ms))
+            _LOGGER.info("SPRAY(%d ms) sent to Braava 240", duration_ms)
+        finally:
+            await self._send_robot_command(CMD_REMOTE_CONTROL, payload=bytes([0]))
+
+    async def async_rediscover(self) -> None:
+        """Look again for the robot: who hears it now? Ends the reconnect
+        back-off at once (up to 5 min otherwise)."""
+        if self._connected:
+            self._poll_now.set()
+            return
+        # The next advertisement counts as new again (callbacks, discovery).
+        bluetooth.async_rediscover_address(self.hass, self.address)
+        self.read_paths()
+        self.async_update_listeners()
+        if not self.heard_by:
+            text = (
+                "No Bluetooth adapter or proxy hears the robot: it is off (it turns "
+                "itself off after a while without a job), its battery is empty or "
+                "it is out of range. Press its button briefly, then search again."
+            )
+            self.set_error(text)
+            raise HomeAssistantError(
+                translation_domain=DOMAIN, translation_key="not_heard"
+            )
+        self._device_available.set()
 
     async def async_set_volume(self, level: int) -> None:
         """Send SET_VOLUME command (0x04)."""
@@ -1049,12 +1278,11 @@ def _apply(data: dict, parsed: dict) -> None:
     elif ptype == "room_confine":
         data["room_confine"] = parsed["room_confine"]
     elif ptype == "bbk_life1":
-        data.update({
-            "total_missions": parsed["total_missions"],
-            "successful_missions": parsed["successful_missions"],
-            "failed_missions": parsed["failed_missions"],
-            "average_mission_minutes": parsed["average_mission_minutes"],
-        })
+        data.update({k: v for k, v in parsed.items() if k != "type"})
     elif ptype == "bbk_life2":
         runtime_min = parsed["total_cleaning_minutes"]
         data["total_cleaning_hours"] = round(runtime_min / 60, 1)
+        data["total_ontime_hours"] = round(parsed["total_ontime_minutes"] / 60, 1)
+        data["ble_connections"] = parsed["ble_connections"]
+    elif ptype == "app_data":
+        data.update({k: v for k, v in parsed.items() if k != "type"})

@@ -24,6 +24,8 @@ The integration connects to the robot via **Bluetooth Low Energy (BLE)** to star
 - [Installation](#installation)
 - [Configuration](#configuration)
 - [BLE Protocol](#ble-protocol)
+  - [Connection path](#connection-path)
+  - [Not verified on a robot](#not-verified-on-a-robot)
 - [Supported Robot Commands](#supported-robot-commands)
 - [Screenshots](#screenshots)
 
@@ -109,14 +111,22 @@ Setup dialogs, entity names, entity states and the `mission_status` and `pad_typ
 - **Start/stop cleaning** – Via the vacuum entity in Home Assistant
 - **Cleaning mode** – Normal (full room) or Spot cleaning
 - **Battery level** – Calculated from actual charge current (more reliable than the internal raw value)
-- **Robot status** – Ready, Cleaning, Error
+- **Robot status** – Ready, Cleaning, Error, plus the mission status (result or error of the last job)
+- **App messages** – The message the iRobot app shows for the mission status, e.g. "Please charge Braava's battery." (English and German texts of the app)
+- **Problem notification** – When a mission ends with an error, the app's message appears as a Home Assistant notification, once per problem; it goes away when the robot reports no problem any more
+- **Start check** – The robot never confirms a start: after Start the integration waits up to 15 s for a running mission and otherwise fails the call with the app's message
+- **Last error** – Last failed connection or command with time and a readable cause (sensor, always available)
 - **Pad detection** – Shows the currently attached pad type (wet, damp, dry, reusable, etc.)
 - **Wetness control** – Per-pad-type wetness levels (Low / Medium / High)
 - **Volume control** – Adjustable speaker volume (0–100)
 - **Robot name** – Read and change the robot's Bluetooth name
 - **Room confinement** – Enable/disable room confinement mode
-- **Lifetime statistics** – Total missions, successful/failed missions, cleaning time, average duration
+- **Lifetime statistics** – Total missions, successful/failed missions, cleaning and on time, average duration, missions per pad kind, sensor events (picked up, wheel drops, cliffs, battery overheated, motor overcurrent), Bluetooth connections
+- **Last mission** – Duration of the last mission, with mission number and raw values of room size and ending reason
 - **Find robot** – Beep button to locate the robot
+- **Spray** – Sprays water for half a second, to test the nozzle
+- **Bluetooth path** – Connects through the Home Assistant host's own Bluetooth adapter when it hears the robot at least as strongly as the best proxy (see [Connection path](#connection-path)); the vacuum shows the path and who heard the robot
+- **Search Bluetooth again** – Button that looks for the robot at once instead of waiting for the reconnect back-off
 - **Device information** – Serial number, firmware version, hardware revision via GATT Device Information Service
 - **Power off** – Power-off button to fully shut down the robot (disabled by default)
 
@@ -148,6 +158,19 @@ Setup dialogs, entity names, entity states and the `mission_status` and `pad_typ
 | Beep | Button | Trigger an audible beep to locate the robot |
 | Reset Wetness | Button | Reset all wetness levels to defaults (Medium) |
 | Power Off | Button | Fully shut down the robot (must be manually enabled) |
+| Spray | Button | Spray water for 0.5 s (nozzle test) |
+| Search Bluetooth Again | Button | Look for the robot now (diagnostic) |
+| Mission Status | Sensor | Result or error of the current/last job |
+| Message | Sensor | The iRobot app's message for the mission status |
+| Last Error | Sensor | Last failed connection or command (diagnostic) |
+| Battery Voltage | Sensor | Battery voltage in V (diagnostic) |
+| Last Mission Duration | Sensor | Duration of the last mission (diagnostic) |
+| Total On Time | Sensor | Lifetime on time in hours (diagnostic) |
+| Wet/Damp/Dry/Reusable Pad Missions | Sensor | Lifetime missions per pad kind (diagnostic) |
+| Picked Up, Wheel Drops | Sensor | Lifetime event counters (diagnostic) |
+| Front Cliffs, Rear Cliffs | Sensor | Lifetime cliff detections (diagnostic) |
+| Battery Overheated, Motor Overcurrents | Sensor | Lifetime event counters (diagnostic) |
+| Bluetooth Connections | Sensor | Lifetime Bluetooth connections (diagnostic) |
 
 ---
 
@@ -201,6 +224,20 @@ The robot uses a two-layer GATT protocol:
 
 For a detailed technical description of the BLE protocol, see [PROTOCOL.md](PROTOCOL.md).
 
+### Connection path
+
+Home Assistant picks the Bluetooth path by signal strength, recent failures and free connection slots, and does not tell its own adapter from an ESPHome proxy. A proxy relays every read and write over Wi-Fi, and this robot needs many of them. So the integration connects through the host's own adapter when that adapter hears the robot at least as strongly as the best proxy and has a free slot. If the proxy has the stronger signal, if the adapter has no free slot, or if the first attempt fails, Home Assistant chooses as usual.
+
+The vacuum entity and the Last Error sensor show `bluetooth_path` (connected through) and `bluetooth_heard_by` (every adapter and proxy with its signal, read before connecting). The choice uses internal methods of Home Assistant's Bluetooth stack (habluetooth); should they change, Home Assistant chooses alone.
+
+### Not verified on a robot
+
+- **Spray** is sent inside remote control mode, like Beep.
+- **Last mission**: the duration is assumed to be in minutes; room size, ending reason and the bit field are shown as raw values.
+- **Statistics part 2**: only the fields at verified offsets (Bluetooth connections, on time, cleaning time) are read.
+
+Host tests for the parser and the connection path, without Home Assistant: `python3 -m unittest discover -s tests`.
+
 ---
 
 ## Supported Robot Commands
@@ -220,11 +257,11 @@ The Braava 240 firmware exposes 26 robot commands. This integration currently us
 | 0x08 | SET_ROOM_CONFINE | Implemented | Enable/disable room confinement |
 | 0x09 | REMOTE_CONTROL | Implemented | Enable/disable remote control mode |
 | 0x0A | JOYSTICK | – | Manual joystick control |
-| 0x0B | SPRAY | – | Trigger water spray |
+| 0x0B | SPRAY | Implemented | Trigger water spray (requires remote control mode) |
 | 0x0C | VIBRATE | Unused | Enable/disable vibration (requires remote control mode) |
 | 0x0D | BEEP | Implemented | Trigger audible beep |
 | 0x0E | SPOT_CLEAN | Implemented | Start spot cleaning |
-| 0x0F | GET_APP_DATA | – | Query mission data (runtime, ending reason) |
+| 0x0F | GET_APP_DATA | Implemented | Query mission data (runtime, ending reason) |
 | 0x10 | START_CLEAN | Implemented | Start full-room cleaning |
 | 0x11 | STOP_CLEAN | Implemented | Stop active cleaning |
 | 0x12 | GET_STATUS | Implemented | Query robot state and mission status |

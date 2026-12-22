@@ -115,6 +115,109 @@
       },
       "average_mission_time": {
         "name": "Average Mission Time"
+      },
+      "mission_status": {
+        "name": "Mission Status",
+        "state": {
+          "undefined": "Undefined",
+          "in_progress": "Cleaning in progress",
+          "robot_reset": "Robot was reset",
+          "dead_battery": "Battery empty",
+          "battery_over_temp": "Battery too hot",
+          "unknown_cleaning_result": "Unknown result",
+          "success": "Finished",
+          "unhandled_failure": "Unhandled failure",
+          "start_refused_cliff": "Did not start: cliff detected",
+          "start_refused_bumped": "Did not start: bumper pressed",
+          "start_refused_invalid_pad": "Did not start: pad not recognized",
+          "start_refused_gyro_cal": "Did not start: gyro calibration",
+          "low_battery": "Battery low",
+          "timed_out": "Timed out",
+          "watchdog_timed_out": "Watchdog timed out",
+          "failed_to_relocalize": "Lost its position",
+          "failed_to_go_home": "Could not return to start",
+          "terminated_by_user": "Stopped by user",
+          "terminated_by_robot": "Stopped by robot",
+          "max_coverage": "Area too large",
+          "pad_id_error": "Pad not recognized",
+          "kidnap": "Lifted",
+          "constant_cliff": "Cliff sensor blocked",
+          "wheel_drop": "Wheel dropped",
+          "stuck": "Stuck",
+          "trapped": "Trapped",
+          "high_motor_current": "Motor overloaded",
+          "failed_to_make_progress": "Not making progress",
+          "out_of_bounds": "Out of bounds",
+          "gyro_hardware_failure": "Gyro failure"
+        }
+      },
+      "message": {
+        "name": "Message",
+        "state": {
+          "none": "No message",
+          "unexpected_reset": "Braava had an error. Press CLEAN to restart.",
+          "out_of_battery": "Braava could not finish cleaning due to low battery.",
+          "battery_overtemp": "Please wait 10 minutes to let Braava's battery cool.",
+          "not_finished": "Braava could not finish cleaning.",
+          "complete": "Job complete. Please eject the cleaning pad and prepare Braava for next use.",
+          "cliff": "Move Braava to a new location then press CLEAN to start.",
+          "bumper": "Braava's bumper is being pressed.",
+          "pad": "Please insert a cleaning pad.",
+          "moved": "Braava was being moved while starting.",
+          "charge": "Please charge Braava's battery.",
+          "timeout": "Braava's cleaning job timed out.",
+          "canceled": "Job canceled. Please eject the cleaning pad and prepare Braava for next use.",
+          "kidnap": "Braava was picked up and the job was canceled.",
+          "edge": "Braava is stuck over an edge.",
+          "stuck": "Braava is stuck and needs help.",
+          "wheels": "Braava's wheels are stuck.",
+          "critical": "Critical error. Please contact customer care."
+        }
+      },
+      "last_error": {
+        "name": "Last Error"
+      },
+      "battery_voltage": {
+        "name": "Battery Voltage"
+      },
+      "last_mission_duration": {
+        "name": "Last Mission Duration"
+      },
+      "total_on_time": {
+        "name": "Total On Time"
+      },
+      "wet_missions": {
+        "name": "Wet Pad Missions"
+      },
+      "damp_missions": {
+        "name": "Damp Pad Missions"
+      },
+      "dry_missions": {
+        "name": "Dry Pad Missions"
+      },
+      "reusable_missions": {
+        "name": "Reusable Pad Missions"
+      },
+      "kidnaps": {
+        "name": "Picked Up"
+      },
+      "wheel_drops": {
+        "name": "Wheel Drops"
+      },
+      "front_cliffs": {
+        "name": "Front Cliffs"
+      },
+      "rear_cliffs": {
+        "name": "Rear Cliffs"
+      },
+      "battery_overtemps": {
+        "name": "Battery Overheated"
+      },
+      "overcurrents": {
+        "name": "Motor Overcurrents"
+      },
+      "ble_connections": {
+        "name": "Bluetooth Connections"
       }
     },
     "select": {
@@ -127,19 +230,35 @@
       },
       "wetness_wet": {
         "name": "Wetness Wet Pad",
-        "state": { "low": "Low", "medium": "Medium", "high": "High" }
+        "state": {
+          "low": "Low",
+          "medium": "Medium",
+          "high": "High"
+        }
       },
       "wetness_damp": {
         "name": "Wetness Damp Pad",
-        "state": { "low": "Low", "medium": "Medium", "high": "High" }
+        "state": {
+          "low": "Low",
+          "medium": "Medium",
+          "high": "High"
+        }
       },
       "wetness_reusable_wet": {
         "name": "Wetness Reusable Wet",
-        "state": { "low": "Low", "medium": "Medium", "high": "High" }
+        "state": {
+          "low": "Low",
+          "medium": "Medium",
+          "high": "High"
+        }
       },
       "wetness_reusable_damp": {
         "name": "Wetness Reusable Damp",
-        "state": { "low": "Low", "medium": "Medium", "high": "High" }
+        "state": {
+          "low": "Low",
+          "medium": "Medium",
+          "high": "High"
+        }
       }
     },
     "number": {
@@ -156,6 +275,12 @@
       },
       "power_off": {
         "name": "Power Off"
+      },
+      "spray": {
+        "name": "Spray"
+      },
+      "rediscover": {
+        "name": "Search Bluetooth Again"
       }
     },
     "binary_sensor": {
@@ -175,6 +300,17 @@
       "room_confine": {
         "name": "Room Confinement"
       }
+    }
+  },
+  "exceptions": {
+    "not_cleaning": {
+      "message": "Start accepted, but the robot is not cleaning: {message}"
+    },
+    "not_heard": {
+      "message": "No Bluetooth adapter or proxy hears the robot: it is off, its battery is empty or it is out of range. Press its button briefly, then search again."
+    },
+    "problem_title": {
+      "message": "{name}: problem"
     }
   }
 }

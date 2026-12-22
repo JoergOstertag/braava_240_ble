@@ -115,6 +115,109 @@
       },
       "average_mission_time": {
         "name": "Durchschn. Missionsdauer"
+      },
+      "mission_status": {
+        "name": "Missionsstatus",
+        "state": {
+          "undefined": "Unbekannt",
+          "in_progress": "Reinigt",
+          "robot_reset": "Roboter wurde zurückgesetzt",
+          "dead_battery": "Akku leer",
+          "battery_over_temp": "Akku zu heiß",
+          "unknown_cleaning_result": "Ergebnis unbekannt",
+          "success": "Fertig",
+          "unhandled_failure": "Unbekannter Fehler",
+          "start_refused_cliff": "Nicht gestartet: Absturzkante erkannt",
+          "start_refused_bumped": "Nicht gestartet: Stoßfänger gedrückt",
+          "start_refused_invalid_pad": "Nicht gestartet: Pad nicht erkannt",
+          "start_refused_gyro_cal": "Nicht gestartet: Kreisel-Kalibrierung",
+          "low_battery": "Akku schwach",
+          "timed_out": "Zeit überschritten",
+          "watchdog_timed_out": "Watchdog-Zeitüberschreitung",
+          "failed_to_relocalize": "Position verloren",
+          "failed_to_go_home": "Startpunkt nicht gefunden",
+          "terminated_by_user": "Vom Nutzer gestoppt",
+          "terminated_by_robot": "Vom Roboter gestoppt",
+          "max_coverage": "Fläche zu groß",
+          "pad_id_error": "Pad nicht erkannt",
+          "kidnap": "Hochgehoben",
+          "constant_cliff": "Absturzsensor blockiert",
+          "wheel_drop": "Rad abgesackt",
+          "stuck": "Festgefahren",
+          "trapped": "Eingesperrt",
+          "high_motor_current": "Motor überlastet",
+          "failed_to_make_progress": "Kommt nicht voran",
+          "out_of_bounds": "Außerhalb des Bereichs",
+          "gyro_hardware_failure": "Kreiselsensor defekt"
+        }
+      },
+      "message": {
+        "name": "Meldung",
+        "state": {
+          "none": "Keine Meldung",
+          "unexpected_reset": "Braava hatte einen Fehler. Drücken Sie CLEAN, um ihn erneut zu starten.",
+          "out_of_battery": "Braava konnte die Reinigung aufgrund eines niedrigen Akkustands nicht abschließen.",
+          "battery_overtemp": "Warten Sie 10 Minuten, bis der Akku von Braava abgekühlt ist.",
+          "not_finished": "Braava konnte die Reinigung nicht abschließen.",
+          "complete": "Auftrag abgeschlossen. Werfen Sie das Reinigungstuch aus und bereiten Sie Braava auf die nächste Verwendung vor.",
+          "cliff": "Bringen Sie Braava an eine neue Position und drücken Sie CLEAN, um ihn zu starten.",
+          "bumper": "Der Stoßfänger von Braava wird gedrückt.",
+          "pad": "Setzen Sie ein Reinigungstuch ein.",
+          "moved": "Braava wurde während des Starts bewegt.",
+          "charge": "Laden Sie den Akku von Braava.",
+          "timeout": "Die Zeit für die Reinigungsaufgabe von Braava ist abgelaufen.",
+          "canceled": "Auftrag abgebrochen. Werfen Sie das Reinigungstuch aus und bereiten Sie Braava auf die nächste Verwendung vor.",
+          "kidnap": "Braava wurde hochgehoben und der Auftrag wurde abgebrochen.",
+          "edge": "Braava ist an einer Kante stecken geblieben.",
+          "stuck": "Braava ist stecken geblieben und benötigt Hilfe.",
+          "wheels": "Die Räder von Braava sind stecken geblieben.",
+          "critical": "Kritischer Fehler. Bitte wenden Sie sich an den Kundendienst."
+        }
+      },
+      "last_error": {
+        "name": "Letzter Fehler"
+      },
+      "battery_voltage": {
+        "name": "Akkuspannung"
+      },
+      "last_mission_duration": {
+        "name": "Dauer letzter Auftrag"
+      },
+      "total_on_time": {
+        "name": "Einschaltzeit gesamt"
+      },
+      "wet_missions": {
+        "name": "Aufträge Nasswischtuch"
+      },
+      "damp_missions": {
+        "name": "Aufträge Feuchtwischtuch"
+      },
+      "dry_missions": {
+        "name": "Aufträge Trockenwischtuch"
+      },
+      "reusable_missions": {
+        "name": "Aufträge Mehrwegtuch"
+      },
+      "kidnaps": {
+        "name": "Hochgehoben"
+      },
+      "wheel_drops": {
+        "name": "Rad durchgesackt"
+      },
+      "front_cliffs": {
+        "name": "Kante vorn erkannt"
+      },
+      "rear_cliffs": {
+        "name": "Kante hinten erkannt"
+      },
+      "battery_overtemps": {
+        "name": "Akku zu heiß"
+      },
+      "overcurrents": {
+        "name": "Motor-Überstrom"
+      },
+      "ble_connections": {
+        "name": "Bluetooth-Verbindungen"
       }
     },
     "select": {
@@ -127,19 +230,35 @@
       },
       "wetness_wet": {
         "name": "Feuchtigkeit Nass-Tuch",
-        "state": { "low": "Niedrig", "medium": "Mittel", "high": "Hoch" }
+        "state": {
+          "low": "Niedrig",
+          "medium": "Mittel",
+          "high": "Hoch"
+        }
       },
       "wetness_damp": {
         "name": "Feuchtigkeit Feucht-Tuch",
-        "state": { "low": "Niedrig", "medium": "Mittel", "high": "Hoch" }
+        "state": {
+          "low": "Niedrig",
+          "medium": "Mittel",
+          "high": "Hoch"
+        }
       },
       "wetness_reusable_wet": {
         "name": "Feuchtigkeit Mehrweg nass",
-        "state": { "low": "Niedrig", "medium": "Mittel", "high": "Hoch" }
+        "state": {
+          "low": "Niedrig",
+          "medium": "Mittel",
+          "high": "Hoch"
+        }
       },
       "wetness_reusable_damp": {
         "name": "Feuchtigkeit Mehrweg feucht",
-        "state": { "low": "Niedrig", "medium": "Mittel", "high": "Hoch" }
+        "state": {
+          "low": "Niedrig",
+          "medium": "Mittel",
+          "high": "Hoch"
+        }
       }
     },
     "number": {
@@ -156,6 +275,12 @@
       },
       "power_off": {
         "name": "Ausschalten"
+      },
+      "spray": {
+        "name": "Sprühen"
+      },
+      "rediscover": {
+        "name": "Bluetooth neu suchen"
       }
     },
     "binary_sensor": {
@@ -175,6 +300,17 @@
       "room_confine": {
         "name": "Raumbegrenzung"
       }
+    }
+  },
+  "exceptions": {
+    "not_cleaning": {
+      "message": "Start angenommen, aber der Braava reinigt nicht: {message}"
+    },
+    "not_heard": {
+      "message": "Kein Bluetooth-Adapter und kein Proxy hört den Braava: er ist aus, der Akku ist leer oder er ist außer Reichweite. Taste am Braava kurz drücken, dann erneut suchen."
+    },
+    "problem_title": {
+      "message": "{name}: Problem"
     }
   }
 }

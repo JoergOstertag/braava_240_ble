@@ -26,6 +26,7 @@ from .const import (
     ROBOT_STATE_MISSION_ERROR,
     ROBOT_STATE_MISSION_IN_PROGRESS,
 )
+from .connection_path import paths_text
 from .helpers import device_info
 
 _LOGGER = logging.getLogger(__name__)
@@ -105,6 +106,10 @@ class BraavaVacuumEntity(CoordinatorEntity, StateVacuumEntity):
             attrs["pad_type"] = pad
         attrs["cleaning_mode"] = self.coordinator.cleaning_mode
         attrs["robot_name"] = self.coordinator.data.get("robot_name", "")
+        attrs["message"] = self.coordinator.message_key(self.coordinator.data)
+        attrs["last_error"] = self.coordinator.last_error
+        attrs["bluetooth_path"] = self.coordinator.connection_path
+        attrs["bluetooth_heard_by"] = paths_text(self.coordinator.heard_by)
         return attrs
 
     # ── Commands ───────────────────────────────────────────────────────────────

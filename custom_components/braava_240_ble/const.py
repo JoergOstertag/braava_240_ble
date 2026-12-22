@@ -53,9 +53,11 @@ CMD_GET_BBK_DATA   = 0x06  # Lifetime statistics (payload: group 0/1/2, response
 CMD_GET_ROOM_CONFINE = 0x07  # Query room confinement setting (1-byte response: 0/1)
 CMD_SET_ROOM_CONFINE = 0x08  # Set room confinement (payload: 0=off, 1=on)
 CMD_REMOTE_CONTROL = 0x09  # Enable/disable remote control mode (payload: 1=on, 0=off)
+CMD_SPRAY          = 0x0B  # Spray water (payload: uint16 LE duration in ms, requires remote control mode)
 CMD_VIBRATE        = 0x0C  # Enable/disable vibration (payload: 0=off, 1=on, not persistent) – unused: triggers continuous vibration, requires remote control mode
 CMD_BEEP           = 0x0D  # Trigger an audible beep (requires remote control mode)
 CMD_SPOT_CLEAN     = 0x0E  # Start spot cleaning (limited area)
+CMD_GET_APP_DATA   = 0x0F  # Query the last mission (8-byte response)
 CMD_START_CLEAN    = 0x10  # Initiates a full-room cleaning mission
 CMD_STOP_CLEAN   = 0x11  # Terminates an active cleaning mission
 CMD_GET_STATUS   = 0x12  # Query robot state + mission status
@@ -142,6 +144,52 @@ NON_ERROR_END_MISSIONS = {
     33,  # failed_to_go_home
     37,  # max_coverage
 }
+
+# ── Messages ──────────────────────────────────────────────────────────────
+# Mission status → message of the iRobot Home app (Classic). Where the app has
+# a detail text of its own for the Braava jet 240, that text; otherwise the
+# text with the matching name. The texts are in the translations under
+# entity.sensor.message.state.<key>.
+MISSION_MESSAGE: dict[int, str] = {
+    2:  "unexpected_reset",   # robot_reset
+    3:  "out_of_battery",     # dead_battery
+    4:  "battery_overtemp",   # battery_over_temp
+    16: "not_finished",       # unknown_cleaning_result
+    17: "complete",           # success
+    18: "not_finished",       # unhandled_failure
+    19: "cliff",              # start_refused_cliff
+    20: "bumper",             # start_refused_bumped
+    21: "pad",                # start_refused_invalid_pad
+    28: "moved",              # start_refused_gyro_cal
+    29: "charge",             # low_battery
+    30: "timeout",            # timed_out
+    31: "unexpected_reset",   # watchdog_timed_out
+    32: "not_finished",       # failed_to_relocalize
+    33: "complete",           # failed_to_go_home
+    34: "canceled",           # terminated_by_user
+    36: "canceled",           # terminated_by_robot
+    37: "complete",           # max_coverage
+    38: "pad",                # pad_id_error
+    39: "kidnap",             # kidnap
+    40: "edge",               # constant_cliff
+    41: "edge",               # wheel_drop
+    42: "stuck",              # stuck
+    43: "stuck",              # trapped
+    44: "wheels",             # high_motor_current
+    45: "stuck",              # failed_to_make_progress
+    46: "not_finished",       # out_of_bounds
+    47: "critical",           # gyro_hardware_failure
+}
+MESSAGE_NONE = "none"
+MESSAGE_OPTIONS = [MESSAGE_NONE, *dict.fromkeys(MISSION_MESSAGE.values())]
+
+# Spray button: the same duration as the app's spray test.
+SPRAY_DURATION_MS = 500
+
+# After START_CLEAN / SPOT_CLEAN: how long (s) to wait for the robot to report
+# a running mission before the command is reported as failed. The robot never
+# confirms a start itself, and each status read takes about 2 s.
+START_CHECK_TIMEOUT = 15
 
 # ── Pad types ────────────────────────────────────────────────────────────
 # Raw pad type byte of GET_PAD_TYPE → name. 6 is not used; 3 and 4 are both

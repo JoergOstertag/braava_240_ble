@@ -1,12 +1,14 @@
 """Button platform for the iRobot Braava 240 BLE integration.
 
-Exposes a power-off button that shuts down the robot completely.
-After power-off the robot must be turned on physically.
+Exposes beep, spray, reset wetness, search Bluetooth again and a power-off
+button that shuts down the robot completely (after power-off the robot
+must be turned on physically).
 """
 
 import logging
 
 from homeassistant.components.button import ButtonDeviceClass, ButtonEntity
+from homeassistant.helpers.entity import EntityCategory
 
 from .const import DOMAIN
 from .helpers import device_info
@@ -21,6 +23,8 @@ async def async_setup_entry(hass, entry, async_add_entities):
         BraavaBeepButton(coordinator),
         BraavaResetWetnessButton(coordinator),
         BraavaPowerOffButton(coordinator),
+        BraavaSprayButton(coordinator),
+        BraavaRediscoverButton(coordinator),
     ])
 
 
@@ -92,3 +96,52 @@ class BraavaPowerOffButton(ButtonEntity):
         """Send power-off command to the robot."""
         _LOGGER.info("Power off requested for Braava 240")
         await self._coordinator.async_power_off()
+
+
+class BraavaSprayButton(ButtonEntity):
+    """Button that sprays water for half a second (nozzle test, as in the app)."""
+
+    _attr_has_entity_name = True
+    _attr_translation_key = "spray"
+    _attr_icon = "mdi:spray"
+
+    def __init__(self, coordinator) -> None:
+        self._coordinator = coordinator
+        self._attr_unique_id = f"{coordinator.address}_spray"
+        self._attr_device_info = device_info(
+            coordinator.address,
+            sw_version=coordinator.sw_version,
+            hw_version=coordinator.hw_version,
+            serial_number=coordinator.serial_number,
+        )
+
+    async def async_press(self) -> None:
+        """Send the spray command to the robot."""
+        _LOGGER.info("Spray requested for Braava 240")
+        await self._coordinator.async_spray()
+
+
+class BraavaRediscoverButton(ButtonEntity):
+    """Search Bluetooth again: who hears the robot now? Connects at once
+    instead of waiting for the reconnect back-off. Fails when no adapter or
+    proxy hears the robot."""
+
+    _attr_has_entity_name = True
+    _attr_translation_key = "rediscover"
+    _attr_icon = "mdi:bluetooth-audio"
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+
+    def __init__(self, coordinator) -> None:
+        self._coordinator = coordinator
+        self._attr_unique_id = f"{coordinator.address}_rediscover"
+        self._attr_device_info = device_info(
+            coordinator.address,
+            sw_version=coordinator.sw_version,
+            hw_version=coordinator.hw_version,
+            serial_number=coordinator.serial_number,
+        )
+
+    async def async_press(self) -> None:
+        """Look for the robot again."""
+        _LOGGER.info("Bluetooth search requested for Braava 240")
+        await self._coordinator.async_rediscover()
