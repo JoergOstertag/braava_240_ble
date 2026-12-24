@@ -41,8 +41,8 @@ from .const import (
     CHAR_UUID_DATA,
     CHAR_UUID_HEARTBEAT,
     CHAR_UUID_STATUS,
-    CONF_LOCAL_ADAPTER_MARGIN,
-    DEFAULT_LOCAL_ADAPTER_MARGIN,
+    CONF_PATH_PREFERENCE,
+    DEFAULT_PATH_PREFERENCE,
     DOMAIN,
     GATT_FIRMWARE_REV,
     GATT_HARDWARE_REV,
@@ -88,7 +88,7 @@ class Braava240ConfigFlow(ConfigFlow, domain=DOMAIN):
     @staticmethod
     @callback
     def async_get_options_flow(config_entry: ConfigEntry) -> OptionsFlow:
-        """Options: local adapter margin."""
+        """Options: Bluetooth path preference."""
         return Braava240OptionsFlow()
 
     def __init__(self) -> None:
@@ -255,15 +255,15 @@ class Braava240OptionsFlow(OptionsFlow):
             return self.async_create_entry(data=user_input)
 
         current = self.config_entry.options.get(
-            CONF_LOCAL_ADAPTER_MARGIN, DEFAULT_LOCAL_ADAPTER_MARGIN
+            CONF_PATH_PREFERENCE, DEFAULT_PATH_PREFERENCE
         )
         return self.async_show_form(
             step_id="init",
             data_schema=vol.Schema(
                 {
-                    vol.Required(CONF_LOCAL_ADAPTER_MARGIN, default=current): NumberSelector(
+                    vol.Required(CONF_PATH_PREFERENCE, default=current): NumberSelector(
                         NumberSelectorConfig(
-                            min=0,
+                            min=-100,
                             max=100,
                             step=1,
                             unit_of_measurement="%",

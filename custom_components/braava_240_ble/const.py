@@ -13,10 +13,10 @@ The Braava 240 uses a custom BLE GATT protocol with two layers:
 
 DOMAIN = "braava_240_ble"
 
-# Options: the local Bluetooth adapter is preferred over a proxy while its
-# signal is at least (100 - this) % of the proxy's (connection_path.py).
-CONF_LOCAL_ADAPTER_MARGIN    = "local_adapter_margin"
-DEFAULT_LOCAL_ADAPTER_MARGIN = 0
+# Options: preference for the first connection attempt, -100 (proxy) to
+# +100 (local adapter), rule in connection_path.py.
+CONF_PATH_PREFERENCE    = "path_preference"
+DEFAULT_PATH_PREFERENCE = 0
 
 # ── BLE UUIDs ──────────────────────────────────────────────────────────────────
 # iRobot Braava 240 service UUID

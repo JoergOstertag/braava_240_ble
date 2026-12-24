@@ -120,8 +120,8 @@ from .connection_path import (
     connected_path,
     paths,
     paths_text,
-    prefer_local,
-    preferred_local_device,
+    first_attempt_device,
+    prefer_device,
 )
 
 _LOGGER = logging.getLogger(__name__)
@@ -221,7 +221,7 @@ class BraavaDataUpdateCoordinator(DataUpdateCoordinator):
         sw_version: str | None = None,
         hw_version: str | None = None,
         serial_number: str | None = None,
-        local_adapter_margin: float = 0,
+        path_preference: float = 0,
     ) -> None:
         super().__init__(
             hass,
@@ -230,9 +230,9 @@ class BraavaDataUpdateCoordinator(DataUpdateCoordinator):
             update_interval=None,  # live loop pushes data; no HA-driven polling
         )
         self.address = address
-        # Percent the local adapter's signal may be below the best proxy's
-        # and still be used (connection_path.preferred_local_device).
-        self.local_adapter_margin = local_adapter_margin
+        # -100 (proxy) .. +100 (local adapter) for the first connection
+        # attempt (connection_path.first_attempt_device).
+        self.path_preference = path_preference
 
         # Latest parsed data from the robot
         self.data: dict = {}
@@ -485,9 +485,9 @@ class BraavaDataUpdateCoordinator(DataUpdateCoordinator):
         # integration is loaded; look it up now, not at import time.
         client_class = bleak.BleakClient
         devices = self.read_paths()
-        if preferred_local_device(devices, self.local_adapter_margin) is not None:
-            client_class = prefer_local(
-                client_class, self.address, self.local_adapter_margin
+        if first_attempt_device(devices, self.path_preference) is not None:
+            client_class = prefer_device(
+                client_class, self.address, self.path_preference
             )
         self._client = await establish_connection(
             client_class,

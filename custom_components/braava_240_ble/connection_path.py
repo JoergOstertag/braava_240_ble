@@ -8,15 +8,21 @@ although the local adapter hears the robot just as well. A proxy relays
 every GATT read and write over Wi-Fi and is one more link that can fail;
 the robot is driven by many small reads (about 2 s per command).
 
-Rule: the local adapter is used for the first connection attempt when it
-hears the robot at least as strongly as the best proxy, less a configurable
-margin, and has a free slot. In every other case, and for every retry, Home
-Assistant chooses.
+Rule for the first connection attempt, when both the local adapter and a
+proxy hear the robot: the strongest local adapter and the strongest proxy
+are compared by signal_percent(), weighted by a configurable preference
+from -100 to +100:
 
-The margin is a percentage of the signal strength in percent (scale -100 dBm
-= 0 %, -50 dBm = 100 %, not capped above): with margin 20 the local adapter
-still wins at 80 % of the best proxy's signal. Margin 0 means "at least as
-strong", the same comparison as in dBm (above -100 dBm).
+  preference >= 0: the local adapter wins while its signal reaches at least
+                   (100 - preference) % of the proxy's;
+  preference <  0: the proxy wins while its signal reaches at least
+                   (100 + preference) % of the local adapter's.
+
+0 means "the stronger one, the local adapter on a tie" (the same as
+comparing dBm above -100 dBm), +100 always the local adapter, -100 always
+the proxy. The winner is used if it has a free slot. Only local adapters
+hear the robot: the strongest of them. Only proxies, no free slot, and
+every retry: Home Assistant chooses.
 
 No Home Assistant import, so this can be tested without it.
 """
@@ -24,7 +30,7 @@ No Home Assistant import, so this can be tested without it.
 from __future__ import annotations
 
 NO_SIGNAL = -999
-MARGIN_MAX = 100
+PREFERENCE_MAX = 100
 
 
 def is_local(scanner) -> bool:
@@ -78,32 +84,33 @@ def paths_text(entries: list[dict]) -> str:
     ) or "none"
 
 
-def preferred_local_device(devices, margin_percent: float = 0):
-    """The local adapter's entry if its signal is at least
-    (100 - margin_percent) % of the best proxy's (signal_percent()), else
-    None. Several local adapters: the strongest. margin_percent is clamped
-    to 0..MARGIN_MAX; at 100 the local adapter wins whenever it hears the
-    robot."""
+def first_attempt_device(devices, preference: float = 0):
+    """The adapter/proxy entry to try first (rule in the module docstring),
+    or None to let Home Assistant choose. preference is clamped to
+    -PREFERENCE_MAX..PREFERENCE_MAX."""
     local = [d for d in devices if is_local(d.scanner)]
     if not local:
         return None
     best_local = max(local, key=_rssi)
-    remote = [_rssi(d) for d in devices if not is_local(d.scanner)]
+    remote = [d for d in devices if not is_local(d.scanner)]
     if not remote:
         return best_local
-    margin = min(max(float(margin_percent), 0.0), MARGIN_MAX)
-    needed = signal_percent(max(remote)) * (100 - margin) / 100
-    if signal_percent(_rssi(best_local)) < needed:
-        return None
-    return best_local
+    best_remote = max(remote, key=_rssi)
+    pref = min(max(float(preference), -PREFERENCE_MAX), PREFERENCE_MAX)
+    local_pct = signal_percent(_rssi(best_local))
+    remote_pct = signal_percent(_rssi(best_remote))
+    if pref >= 0:
+        local_wins = local_pct >= remote_pct * (100 - pref) / 100
+    else:
+        local_wins = remote_pct < local_pct * (100 + pref) / 100
+    return best_local if local_wins else best_remote
 
 
-def prefer_local(base: type, address: str, margin_percent: float = 0) -> type:
+def prefer_device(base: type, address: str, preference: float = 0) -> type:
     """Subclass of Home Assistant's Bleak client wrapper that connects through
-    the local adapter on the FIRST attempt when preferred_local_device()
-    names one and it has a free slot. Every later attempt (establish_connection
-    retries) is left to Home Assistant, so a proxy steps in when the local
-    adapter fails.
+    the entry first_attempt_device() names on the FIRST attempt, if it has a
+    free slot. Every later attempt (establish_connection retries) is left to
+    Home Assistant, so another path steps in when the first one fails.
 
     Relies on internal methods of habluetooth's HaBleakClientWrapper
     (_async_get_best_available_backend_and_device and
@@ -117,13 +124,13 @@ def prefer_local(base: type, address: str, margin_percent: float = 0) -> type:
         return base
     attempts = [0]
 
-    class LocalFirst(base):  # type: ignore[valid-type, misc]
+    class PreferredFirst(base):  # type: ignore[valid-type, misc]
         def _async_get_best_available_backend_and_device(self, manager):
             attempts[0] += 1
             if attempts[0] == 1:
-                device = preferred_local_device(
+                device = first_attempt_device(
                     manager.async_scanner_devices_by_address(address, True),
-                    margin_percent,
+                    preference,
                 )
                 if device is not None:
                     backend = self._async_get_backend_for_ble_device(
@@ -133,7 +140,7 @@ def prefer_local(base: type, address: str, margin_percent: float = 0) -> type:
                         return backend
             return super()._async_get_best_available_backend_and_device(manager)
 
-    return LocalFirst
+    return PreferredFirst
 
 
 def connected_path(client) -> str | None:

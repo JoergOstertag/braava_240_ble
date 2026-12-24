@@ -16,8 +16,8 @@ from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant
 
 from .const import (
-    CONF_LOCAL_ADAPTER_MARGIN,
-    DEFAULT_LOCAL_ADAPTER_MARGIN,
+    CONF_PATH_PREFERENCE,
+    DEFAULT_PATH_PREFERENCE,
     DOMAIN,
 )
 from .coordinator import BraavaDataUpdateCoordinator, async_remove_stored_data
@@ -38,8 +38,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         sw_version=entry.data.get("sw_version"),
         hw_version=entry.data.get("hw_version"),
         serial_number=entry.data.get("serial_number"),
-        local_adapter_margin=entry.options.get(
-            CONF_LOCAL_ADAPTER_MARGIN, DEFAULT_LOCAL_ADAPTER_MARGIN
+        path_preference=entry.options.get(
+            CONF_PATH_PREFERENCE, DEFAULT_PATH_PREFERENCE
         ),
     )
 

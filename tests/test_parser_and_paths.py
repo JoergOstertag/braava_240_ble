@@ -108,22 +108,37 @@ def _dev(scanner, rssi):
 
 
 class ConnectionPathTest(unittest.TestCase):
-    def test_local_preferred_only_when_at_least_as_strong(self):
+    def test_stronger_wins_local_on_tie(self):
         local = _dev(Local("hci0"), -70)
-        self.assertIs(cp.preferred_local_device([local, _dev(Proxy("p1"), -75)]), local)
-        self.assertIs(cp.preferred_local_device([local, _dev(Proxy("p1"), -70)]), local)
-        self.assertIsNone(cp.preferred_local_device([local, _dev(Proxy("p1"), -60)]))
+        p75, p70, p60 = _dev(Proxy("p1"), -75), _dev(Proxy("p1"), -70), _dev(Proxy("p1"), -60)
+        self.assertIs(cp.first_attempt_device([local, p75]), local)
+        self.assertIs(cp.first_attempt_device([local, p70]), local)
+        self.assertIs(cp.first_attempt_device([local, p60]), p60)
 
-    def test_margin(self):
+    def test_preference_for_local(self):
         # proxy -60 dBm = 80 %; local -70 dBm = 60 % = 75 % of it
-        local = _dev(Local("hci0"), -70)
-        proxy = _dev(Proxy("p1"), -60)
-        self.assertIsNone(cp.preferred_local_device([local, proxy], 24))
-        self.assertIs(cp.preferred_local_device([local, proxy], 25), local)
-        self.assertIs(cp.preferred_local_device([local, proxy], 100), local)
-        # out of range is clamped
-        self.assertIsNone(cp.preferred_local_device([local, proxy], -50))
-        self.assertIs(cp.preferred_local_device([local, proxy], 500), local)
+        local, proxy = _dev(Local("hci0"), -70), _dev(Proxy("p1"), -60)
+        self.assertIs(cp.first_attempt_device([local, proxy], 24), proxy)
+        self.assertIs(cp.first_attempt_device([local, proxy], 25), local)
+        self.assertIs(cp.first_attempt_device([local, proxy], 100), local)
+        self.assertIs(cp.first_attempt_device([local, proxy], 500), local)
+
+    def test_preference_for_proxy(self):
+        # local -60 dBm = 80 %; proxy -70 dBm = 60 % = 75 % of it
+        local, proxy = _dev(Local("hci0"), -60), _dev(Proxy("p1"), -70)
+        self.assertIs(cp.first_attempt_device([local, proxy]), local)
+        self.assertIs(cp.first_attempt_device([local, proxy], -24), local)
+        self.assertIs(cp.first_attempt_device([local, proxy], -25), proxy)
+        self.assertIs(cp.first_attempt_device([local, proxy], -100), proxy)
+        self.assertIs(cp.first_attempt_device([local, proxy], -500), proxy)
+        # equal signals: any negative value already picks the proxy
+        same = _dev(Proxy("p1"), -60)
+        self.assertIs(cp.first_attempt_device([local, same], -1), same)
+
+    def test_strongest_proxy_chosen(self):
+        local = _dev(Local("hci0"), -90)
+        a, b = _dev(Proxy("p1"), -80), _dev(Proxy("p2"), -65)
+        self.assertIs(cp.first_attempt_device([local, a, b]), b)
 
     def test_signal_percent(self):
         self.assertEqual(cp.signal_percent(-100), 0)
@@ -134,13 +149,13 @@ class ConnectionPathTest(unittest.TestCase):
 
     def test_only_local_or_only_proxies(self):
         local = _dev(Local("hci0"), -90)
-        self.assertIs(cp.preferred_local_device([local]), local)
-        self.assertIsNone(cp.preferred_local_device([_dev(Proxy("p1"), -50)]))
-        self.assertIsNone(cp.preferred_local_device([]))
+        self.assertIs(cp.first_attempt_device([local]), local)
+        self.assertIsNone(cp.first_attempt_device([_dev(Proxy("p1"), -50)]))
+        self.assertIsNone(cp.first_attempt_device([]))
 
     def test_strongest_local_adapter(self):
         a, b = _dev(Local("hci0"), -80), _dev(Local("hci1"), -65)
-        self.assertIs(cp.preferred_local_device([a, b, _dev(Proxy("p1"), -70)]), b)
+        self.assertIs(cp.first_attempt_device([a, b, _dev(Proxy("p1"), -70)]), b)
 
     def test_paths_sorted_and_text(self):
         entries = cp.paths([_dev(Proxy("p1"), -80), _dev(Local("hci0"), -60)])
@@ -148,7 +163,7 @@ class ConnectionPathTest(unittest.TestCase):
         self.assertEqual(cp.paths_text(entries), "hci0 (local) -60 dBm, p1 -80 dBm")
         self.assertEqual(cp.paths_text([]), "none")
 
-    def test_prefer_local_first_attempt_only(self):
+    def test_prefer_device_first_attempt_only(self):
         local = _dev(Local("hci0"), -60)
         proxy = _dev(Proxy("p1"), -70)
 
@@ -163,16 +178,20 @@ class ConnectionPathTest(unittest.TestCase):
             def _async_get_best_available_backend_and_device(self, manager):
                 return "backend:ha-choice"
 
-        cls = cp.prefer_local(Wrapper, "AA:BB")
+        cls = cp.prefer_device(Wrapper, "AA:BB")
         client = cls()
         self.assertEqual(client._async_get_best_available_backend_and_device(Manager()), "backend:hci0")
         self.assertEqual(client._async_get_best_available_backend_and_device(Manager()), "backend:ha-choice")
 
-    def test_prefer_local_without_internal_methods(self):
+        # negative preference: the proxy on the first attempt
+        client = cp.prefer_device(Wrapper, "AA:BB", -50)()
+        self.assertEqual(client._async_get_best_available_backend_and_device(Manager()), "backend:p1")
+
+    def test_prefer_device_without_internal_methods(self):
         class Plain:
             pass
 
-        self.assertIs(cp.prefer_local(Plain, "AA:BB"), Plain)
+        self.assertIs(cp.prefer_device(Plain, "AA:BB"), Plain)
 
 
 if __name__ == "__main__":

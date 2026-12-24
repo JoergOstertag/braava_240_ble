@@ -25,10 +25,10 @@
       "init": {
         "title": "Options",
         "data": {
-          "local_adapter_margin": "Local adapter margin"
+          "path_preference": "Bluetooth path preference"
         },
         "data_description": {
-          "local_adapter_margin": "The Home Assistant host's own Bluetooth adapter is used for the first connection attempt while its signal is at least (100 − this value) % of the best proxy's signal. Signal in percent: −100 dBm = 0 %, −50 dBm = 100 %. 0 = only when at least as strong, 100 = whenever it hears the robot."
+          "path_preference": "Decides the first connection attempt when the Home Assistant host's own Bluetooth adapter and a proxy both hear the robot. Positive: the own adapter is used while its signal reaches at least (100 − value) % of the proxy's. Negative: the proxy is used while its signal reaches at least (100 − |value|) % of the own adapter's. Signal in percent: −100 dBm = 0 %, −50 dBm = 100 %. 0 = the stronger one, +100 = always the own adapter, −100 = always the proxy."
         }
       }
     }
