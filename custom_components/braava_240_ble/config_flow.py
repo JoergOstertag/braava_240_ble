@@ -22,7 +22,18 @@ from homeassistant.components.bluetooth import (
     BluetoothServiceInfoBleak,
     async_ble_device_from_address,
 )
-from homeassistant.config_entries import ConfigFlow, ConfigFlowResult
+from homeassistant.config_entries import (
+    ConfigEntry,
+    ConfigFlow,
+    ConfigFlowResult,
+    OptionsFlow,
+)
+from homeassistant.core import callback
+from homeassistant.helpers.selector import (
+    NumberSelector,
+    NumberSelectorConfig,
+    NumberSelectorMode,
+)
 
 from .const import (
     BRAAVA_NAME_PREFIXES,
@@ -30,6 +41,8 @@ from .const import (
     CHAR_UUID_DATA,
     CHAR_UUID_HEARTBEAT,
     CHAR_UUID_STATUS,
+    CONF_LOCAL_ADAPTER_MARGIN,
+    DEFAULT_LOCAL_ADAPTER_MARGIN,
     DOMAIN,
     GATT_FIRMWARE_REV,
     GATT_HARDWARE_REV,
@@ -71,6 +84,12 @@ class Braava240ConfigFlow(ConfigFlow, domain=DOMAIN):
     """Handle the config flow for the iRobot Braava 240."""
 
     VERSION = 1
+
+    @staticmethod
+    @callback
+    def async_get_options_flow(config_entry: ConfigEntry) -> OptionsFlow:
+        """Options: local adapter margin."""
+        return Braava240OptionsFlow()
 
     def __init__(self) -> None:
         super().__init__()
@@ -224,3 +243,33 @@ class Braava240ConfigFlow(ConfigFlow, domain=DOMAIN):
         if self._discovery_info:
             return await self.async_step_bluetooth_confirm(user_input)
         return self.async_abort(reason="no_devices_found")
+
+
+class Braava240OptionsFlow(OptionsFlow):
+    """Options of a configured robot."""
+
+    async def async_step_init(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        if user_input is not None:
+            return self.async_create_entry(data=user_input)
+
+        current = self.config_entry.options.get(
+            CONF_LOCAL_ADAPTER_MARGIN, DEFAULT_LOCAL_ADAPTER_MARGIN
+        )
+        return self.async_show_form(
+            step_id="init",
+            data_schema=vol.Schema(
+                {
+                    vol.Required(CONF_LOCAL_ADAPTER_MARGIN, default=current): NumberSelector(
+                        NumberSelectorConfig(
+                            min=0,
+                            max=100,
+                            step=1,
+                            unit_of_measurement="%",
+                            mode=NumberSelectorMode.BOX,
+                        )
+                    ),
+                }
+            ),
+        )

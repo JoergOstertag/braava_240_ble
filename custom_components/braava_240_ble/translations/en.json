@@ -20,6 +20,19 @@
       "not_supported": "This device is not supported."
     }
   },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Options",
+        "data": {
+          "local_adapter_margin": "Local adapter margin"
+        },
+        "data_description": {
+          "local_adapter_margin": "The Home Assistant host's own Bluetooth adapter is used for the first connection attempt while its signal is at least (100 − this value) % of the best proxy's signal. Signal in percent: −100 dBm = 0 %, −50 dBm = 100 %. 0 = only when at least as strong, 100 = whenever it hears the robot."
+        }
+      }
+    }
+  },
   "entity": {
     "vacuum": {
       "braava": {

@@ -9,8 +9,14 @@ every GATT read and write over Wi-Fi and is one more link that can fail;
 the robot is driven by many small reads (about 2 s per command).
 
 Rule: the local adapter is used for the first connection attempt when it
-hears the robot at least as strongly as the best proxy and has a free slot.
-In every other case, and for every retry, Home Assistant chooses.
+hears the robot at least as strongly as the best proxy, less a configurable
+margin, and has a free slot. In every other case, and for every retry, Home
+Assistant chooses.
+
+The margin is a percentage of the signal strength in percent (scale -100 dBm
+= 0 %, -50 dBm = 100 %, not capped above): with margin 20 the local adapter
+still wins at 80 % of the best proxy's signal. Margin 0 means "at least as
+strong", the same comparison as in dBm (above -100 dBm).
 
 No Home Assistant import, so this can be tested without it.
 """
@@ -18,6 +24,7 @@ No Home Assistant import, so this can be tested without it.
 from __future__ import annotations
 
 NO_SIGNAL = -999
+MARGIN_MAX = 100
 
 
 def is_local(scanner) -> bool:
@@ -31,6 +38,14 @@ def is_local(scanner) -> bool:
 def _rssi(device) -> int:
     rssi = device.advertisement.rssi
     return rssi if rssi is not None else NO_SIGNAL
+
+
+def signal_percent(rssi: int | None) -> float:
+    """Signal strength in percent: 2 * (rssi + 100), at least 0. Strictly
+    rising above -100 dBm, so comparing percents equals comparing dBm."""
+    if rssi is None:
+        return 0.0
+    return float(max(0, 2 * (rssi + 100)))
 
 
 def _source_name(scanner) -> str:
@@ -63,20 +78,27 @@ def paths_text(entries: list[dict]) -> str:
     ) or "none"
 
 
-def preferred_local_device(devices):
-    """The local adapter's entry if it hears the robot at least as strongly
-    as every proxy (several local adapters: the strongest), else None."""
+def preferred_local_device(devices, margin_percent: float = 0):
+    """The local adapter's entry if its signal is at least
+    (100 - margin_percent) % of the best proxy's (signal_percent()), else
+    None. Several local adapters: the strongest. margin_percent is clamped
+    to 0..MARGIN_MAX; at 100 the local adapter wins whenever it hears the
+    robot."""
     local = [d for d in devices if is_local(d.scanner)]
     if not local:
         return None
     best_local = max(local, key=_rssi)
     remote = [_rssi(d) for d in devices if not is_local(d.scanner)]
-    if remote and max(remote) > _rssi(best_local):
+    if not remote:
+        return best_local
+    margin = min(max(float(margin_percent), 0.0), MARGIN_MAX)
+    needed = signal_percent(max(remote)) * (100 - margin) / 100
+    if signal_percent(_rssi(best_local)) < needed:
         return None
     return best_local
 
 
-def prefer_local(base: type, address: str) -> type:
+def prefer_local(base: type, address: str, margin_percent: float = 0) -> type:
     """Subclass of Home Assistant's Bleak client wrapper that connects through
     the local adapter on the FIRST attempt when preferred_local_device()
     names one and it has a free slot. Every later attempt (establish_connection
@@ -100,7 +122,8 @@ def prefer_local(base: type, address: str) -> type:
             attempts[0] += 1
             if attempts[0] == 1:
                 device = preferred_local_device(
-                    manager.async_scanner_devices_by_address(address, True)
+                    manager.async_scanner_devices_by_address(address, True),
+                    margin_percent,
                 )
                 if device is not None:
                     backend = self._async_get_backend_for_ble_device(

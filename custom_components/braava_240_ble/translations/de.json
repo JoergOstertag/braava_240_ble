@@ -20,6 +20,19 @@
       "not_supported": "Dieses Gerät wird nicht unterstützt."
     }
   },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Optionen",
+        "data": {
+          "local_adapter_margin": "Spielraum eigener Adapter"
+        },
+        "data_description": {
+          "local_adapter_margin": "Der eigene Bluetooth-Adapter des Home-Assistant-Rechners wird für den ersten Verbindungsversuch genommen, solange sein Signal mindestens (100 − dieser Wert) % des Signals des besten Proxys erreicht. Signal in Prozent: −100 dBm = 0 %, −50 dBm = 100 %. 0 = nur wenn mindestens gleich stark, 100 = immer, wenn er den Roboter hört."
+        }
+      }
+    }
+  },
   "entity": {
     "vacuum": {
       "braava": {

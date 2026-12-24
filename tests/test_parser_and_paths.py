@@ -114,6 +114,24 @@ class ConnectionPathTest(unittest.TestCase):
         self.assertIs(cp.preferred_local_device([local, _dev(Proxy("p1"), -70)]), local)
         self.assertIsNone(cp.preferred_local_device([local, _dev(Proxy("p1"), -60)]))
 
+    def test_margin(self):
+        # proxy -60 dBm = 80 %; local -70 dBm = 60 % = 75 % of it
+        local = _dev(Local("hci0"), -70)
+        proxy = _dev(Proxy("p1"), -60)
+        self.assertIsNone(cp.preferred_local_device([local, proxy], 24))
+        self.assertIs(cp.preferred_local_device([local, proxy], 25), local)
+        self.assertIs(cp.preferred_local_device([local, proxy], 100), local)
+        # out of range is clamped
+        self.assertIsNone(cp.preferred_local_device([local, proxy], -50))
+        self.assertIs(cp.preferred_local_device([local, proxy], 500), local)
+
+    def test_signal_percent(self):
+        self.assertEqual(cp.signal_percent(-100), 0)
+        self.assertEqual(cp.signal_percent(-50), 100)
+        self.assertEqual(cp.signal_percent(-40), 120)
+        self.assertEqual(cp.signal_percent(-120), 0)
+        self.assertEqual(cp.signal_percent(None), 0)
+
     def test_only_local_or_only_proxies(self):
         local = _dev(Local("hci0"), -90)
         self.assertIs(cp.preferred_local_device([local]), local)

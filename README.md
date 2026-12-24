@@ -125,7 +125,7 @@ Setup dialogs, entity names, entity states and the `mission_status` and `pad_typ
 - **Last mission** – Duration of the last mission, with mission number and raw values of room size and ending reason
 - **Find robot** – Beep button to locate the robot
 - **Spray** – Sprays water for half a second, to test the nozzle
-- **Bluetooth path** – Connects through the Home Assistant host's own Bluetooth adapter when it hears the robot at least as strongly as the best proxy (see [Connection path](#connection-path)); the vacuum shows the path and who heard the robot
+- **Bluetooth path** – Connects through the Home Assistant host's own Bluetooth adapter when it hears the robot at least as strongly as the best proxy, less a configurable margin (see [Connection path](#connection-path)); the vacuum shows the path and who heard the robot
 - **Search Bluetooth again** – Button that looks for the robot at once instead of waiting for the reconnect back-off
 - **Device information** – Serial number, firmware version, hardware revision via GATT Device Information Service
 - **Power off** – Power-off button to fully shut down the robot (disabled by default)
@@ -226,7 +226,9 @@ For a detailed technical description of the BLE protocol, see [PROTOCOL.md](PROT
 
 ### Connection path
 
-Home Assistant picks the Bluetooth path by signal strength, recent failures and free connection slots, and does not tell its own adapter from an ESPHome proxy. A proxy relays every read and write over Wi-Fi, and this robot needs many of them. So the integration connects through the host's own adapter when that adapter hears the robot at least as strongly as the best proxy and has a free slot. If the proxy has the stronger signal, if the adapter has no free slot, or if the first attempt fails, Home Assistant chooses as usual.
+Home Assistant picks the Bluetooth path by signal strength, recent failures and free connection slots, and does not tell its own adapter from an ESPHome proxy. A proxy relays every read and write over Wi-Fi, and this robot needs many of them. So the integration connects through the host's own adapter when that adapter hears the robot at least as strongly as the best proxy, less a margin, and has a free slot. If the proxy is stronger by more than the margin, if the adapter has no free slot, or if the first attempt fails, Home Assistant chooses as usual.
+
+The margin is set under **Settings → Devices & services → iRobot Braava Jet 240 BLE → Configure** ("Local adapter margin", 0–100 %, default 0). Both signals are converted to percent (−100 dBm = 0 %, −50 dBm = 100 %); the local adapter is used while its signal reaches at least (100 − margin) % of the best proxy's. Example: proxy −60 dBm = 80 %, margin 25 % → the local adapter is used down to 60 % = −70 dBm. 0 means "at least as strong", 100 means "whenever the local adapter hears the robot".
 
 The vacuum entity and the Last Error sensor show `bluetooth_path` (connected through) and `bluetooth_heard_by` (every adapter and proxy with its signal, read before connecting). The choice uses internal methods of Home Assistant's Bluetooth stack (habluetooth); should they change, Home Assistant chooses alone.
 

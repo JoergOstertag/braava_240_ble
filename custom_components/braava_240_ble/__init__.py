@@ -15,7 +15,11 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant
 
-from .const import DOMAIN
+from .const import (
+    CONF_LOCAL_ADAPTER_MARGIN,
+    DEFAULT_LOCAL_ADAPTER_MARGIN,
+    DOMAIN,
+)
 from .coordinator import BraavaDataUpdateCoordinator, async_remove_stored_data
 
 _LOGGER = logging.getLogger(__name__)
@@ -34,6 +38,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         sw_version=entry.data.get("sw_version"),
         hw_version=entry.data.get("hw_version"),
         serial_number=entry.data.get("serial_number"),
+        local_adapter_margin=entry.options.get(
+            CONF_LOCAL_ADAPTER_MARGIN, DEFAULT_LOCAL_ADAPTER_MARGIN
+        ),
     )
 
     # Last known values first, so the entities do not start empty while the
@@ -49,6 +56,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
     # Start persistent BLE connection in the background
     coordinator.start_live_monitoring()
+
+    entry.async_on_unload(entry.add_update_listener(_async_options_updated))
 
     return True
 
@@ -67,3 +76,8 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
     """Delete the stored values when the entry is removed."""
     await async_remove_stored_data(hass, entry.entry_id)
+
+
+async def _async_options_updated(hass: HomeAssistant, entry: ConfigEntry) -> None:
+    """Changed options: reload, so the coordinator starts with them."""
+    await hass.config_entries.async_reload(entry.entry_id)
