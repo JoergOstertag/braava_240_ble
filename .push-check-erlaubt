@@ -1,0 +1,9 @@
+# Ausnahmen fuer git-push-check.py (~/bin/git-push-check.py --man, Abschnitt
+# AUSNAHMEN). Je Zeile ein Regex gegen "<pfad>:<art>:<fund>"; "#" ist ein
+# Kommentar. Jede Zeile ist ein einzeln gepruefter Fehlalarm.
+
+# "iot_class" ist ein Pflichtfeld des Home-Assistant-Manifests, kein Netzname.
+^custom_components/braava_240_ble/manifest\.json:name:iot$
+# Die sechs Bytes eines ausgedachten GET_STATUS-Antwortpakets
+# (cmd=0x12, Laenge 6, ...), keine MAC-Adresse.
+^scripts/test_parser\.py:mac:12:06:00:05:01:01$
